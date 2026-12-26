@@ -1,0 +1,107 @@
+{
+ "pieces": [
+  {
+   "kind": "curve",
+   "n": 3,
+   "dir": 1
+  },
+  {
+   "kind": "straight",
+   "n": 5,
+   "dir": 0
+  },
+  {
+   "kind": "curve",
+   "n": 4,
+   "dir": 1
+  },
+  {
+   "kind": "wbranch",
+   "n": 1,
+   "dir": 1
+  },
+  {
+   "kind": "curve",
+   "n": 2,
+   "dir": 1
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0
+  },
+  {
+   "kind": "curve",
+   "n": 1,
+   "dir": -1
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0,
+   "station": "hauptbahnhof"
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0
+  },
+  {
+   "kind": "wstraight",
+   "n": 1,
+   "dir": 1
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0
+  },
+  {
+   "kind": "curve",
+   "n": 4,
+   "dir": 1
+  },
+  {
+   "kind": "straight",
+   "n": 4,
+   "dir": 0
+  },
+  {
+   "kind": "curve",
+   "n": 2,
+   "dir": -1
+  },
+  {
+   "kind": "curve",
+   "n": 10,
+   "dir": 1
+  },
+  {
+   "kind": "curve",
+   "n": 5,
+   "dir": -1
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0,
+   "station": "suedbahnhof"
+  },
+  {
+   "kind": "straight",
+   "n": 1,
+   "dir": 0
+  }
+ ],
+ "speed_full": 525
+}

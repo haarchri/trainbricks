@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rail Wizard Track Editor 🚂</title>
+<style>
+  body { margin: 0; font-family: -apple-system, sans-serif; display: flex;
+         flex-direction: column; height: 100vh; background: #f5f6f8; }
+  header { padding: 10px 16px; background: #1d3557; color: white;
+           display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  #stats { font-size: 13px; opacity: .9; }
+  #gap { font-weight: bold; padding: 3px 10px; border-radius: 12px; }
+  .closed { background: #2a9d34; } .open { background: #d62828; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #palette { width: 170px; background: white; border-right: 1px solid #ddd;
+             padding: 12px; display: flex; flex-direction: column; gap: 8px;
+             overflow-y: auto; }
+  .pal { border: 2px solid #1d3557; border-radius: 10px; padding: 8px;
+         text-align: center; cursor: grab; background: #eef3fb;
+         user-select: none; font-size: 13px; }
+  .pal.switch { border-color: #2a9d34; background: #eaf7eb; }
+  .pal.station { border-color: #9d4a2a; background: #fbf0ea; }
+  .pal:active { cursor: grabbing; }
+  .hint { font-size: 11px; color: #666; margin-top: 8px; }
+  canvas { flex: 1; display: block; }
+  #toolbar { padding: 8px 16px; background: white; border-top: 1px solid #ddd;
+             display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { padding: 7px 12px; border: 1px solid #1d3557; border-radius: 8px;
+           background: white; cursor: pointer; font-size: 13px; }
+  button:hover { background: #eef3fb; }
+  button:disabled { opacity: .4; cursor: default; }
+  #file { display: none; }
+  #ctrl select, #ctrl button, #ctrl input { padding: 4px 8px;
+        border-radius: 6px; border: none; font-size: 13px; }
+  #ctrl button { background: #2a9d34; color: white; cursor: pointer; }
+  #ctrl button#btnBoth { background: #7b2cbf; }
+  #ctrl button#btnStop { background: #d62828; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚂 Rail Wizard Track Editor</h1>
+  <span id="stats"></span>
+  <span id="gap"></span>
+  <span id="ctrl" style="display:none; margin-left:auto;
+        align-items:center; gap:6px;">
+    Train
+    <select id="selHub">
+      <option selected>police</option>
+      <option>person</option>
+    </select>
+    Power
+    <select id="selDuty">
+      <option>30</option><option>40</option><option selected>50</option>
+      <option>60</option><option>70</option><option>80</option>
+    </select>
+    Runden
+    <select id="selLaps">
+      <option selected>1</option><option>2</option><option>3</option>
+      <option>4</option><option>6</option><option>8</option>
+      <option>10</option><option>20</option>
+    </select>
+    Start
+    <select id="selStart"><option value="">● red dot</option></select>
+    <button id="btnPlay">▶ Play</button>
+    <button id="btnBoth">▶▶ Beide</button>
+    <button id="btnStop" disabled>⏹ Stop</button>
+  </span>
+  <span id="live" style="font-size:13px"></span>
+</header>
+<main>
+  <div id="palette">
+    <div class="pal" data-kind="straight" data-dir="0">▬ Straight</div>
+    <div class="pal" data-kind="curve" data-dir="1">⤺ Curve left</div>
+    <div class="pal" data-kind="curve" data-dir="-1">⤻ Curve right</div>
+    <div class="pal switch" data-kind="wstraight" data-dir="1">⫝ Switch (straight,<br>branch to left)</div>
+    <div class="pal switch" data-kind="wstraight" data-dir="-1">⫝ Switch (straight,<br>branch to right)</div>
+    <div class="pal switch" data-kind="wbranch" data-dir="1">⤪ Switch branch left</div>
+    <div class="pal switch" data-kind="wbranch" data-dir="-1">⤨ Switch branch right</div>
+    <div class="pal station" data-kind="station" data-name="60335 Station">🚉 60335 Station</div>
+    <div class="pal station" data-kind="station" data-name="60469 Station">🚉 60469 Station</div>
+    <div class="pal station" data-kind="station" data-name="">🚉 Station (name…)</div>
+    <div class="hint">
+      <b>Drag</b> a piece onto the track to insert it.
+      Drag a <b>station</b> onto a piece to pin it there.<br><br>
+      <b>Click</b> a piece to select, then use the buttons below or keys:
+      <b>s</b>traight, <b>l</b>eft, <b>r</b>ight, <b>w</b> Switch straight
+      (press again: flip side), <b>b</b>/<b>n</b> Switch branch left/right,
+      <b>t</b> station on/off, <b>⌫</b> delete.<br><br>
+      Switches are green; the gray stub shows the route not taken.
+    </div>
+  </div>
+  <canvas id="cv"></canvas>
+</main>
+<div id="toolbar">
+  <button onclick="loadFile()">📂 Load track.json</button>
+  <button onclick="exportJson()">💾 Export track.json</button>
+  <span style="border-left:1px solid #ccc; height:22px"></span>
+  <button id="bs" onclick="setKind('straight',0)">▬ Straight</button>
+  <button id="bl" onclick="setKind('curve',1)">⤺ Left</button>
+  <button id="br" onclick="setKind('curve',-1)">⤻ Right</button>
+  <button id="bw" onclick="toggleSwitch()">⫝ Switch str.</button>
+  <button id="bb" onclick="setKind('wbranch',1)">⤪ W-branch L</button>
+  <button id="bn" onclick="setKind('wbranch',-1)">⤨ W-branch R</button>
+  <button id="bst" onclick="toggleStation()">🚉 Station</button>
+  <button id="bd" onclick="removeSel()">🗑 Delete</button>
+  <input type="file" id="file" accept=".json">
+</div>
+
+<script>
+// --- LEGO track geometry in mm ---------------------------------------
+const R = 320, ANG = 22.5, LEN = 128;
+const SW_LEN = 256;    // a switch is as long as 2 straight pieces
+const SW_DIAG = 207;   // branch diagonal: with one counter-curve this
+                       // lands on the standard 16-stud parallel spacing
+const rad = d => d * Math.PI / 180;
+
+// The track is a CHAIN of single pieces — it can never fall apart.
+// kinds: straight | curve | wstraight (switch, straight route; dir = side
+// of the unused branch) | wbranch (switch, branch route; dir = turn dir)
+let pieces = [];
+let speedFull = null;
+let sel = -1;
+let drag = null;
+let dropAt = -1;
+
+function defaultOval() {
+  pieces = [];
+  for (let i = 0; i < 4; i++) pieces.push({kind:'straight', dir:0});
+  for (let i = 0; i < 8; i++) pieces.push({kind:'curve', dir:1});
+  for (let i = 0; i < 4; i++) pieces.push({kind:'straight', dir:0});
+  for (let i = 0; i < 8; i++) pieces.push({kind:'curve', dir:1});
+}
+
+// --- geometry ----------------------------------------------------------
+function lineTo(x, y, h, len) {
+  return [x + len * Math.cos(rad(h)), y + len * Math.sin(rad(h))];
+}
+function arcSeg(x, y, h, dir) {
+  // one 22.5° R40 arc; returns {seg, x, y, h} after the arc
+  const cx = x + R * Math.cos(rad(h + 90 * dir));
+  const cy = y + R * Math.sin(rad(h + 90 * dir));
+  const h2 = h + ANG * dir;
+  const x2 = cx + R * Math.cos(rad(h2 - 90 * dir));
+  const y2 = cy + R * Math.sin(rad(h2 - 90 * dir));
+  return {seg: {type:'arc', cx, cy, x0:x, y0:y, x1:x2, y1:y2, dir},
+          x: x2, y: y2, h: h2};
+}
+
+// Each piece -> {segs:[...], stubs:[...], x,y,h (end pose), x0,y0}
+function pieceGeom(p, x, y, h) {
+  const g = {segs: [], stubs: [], x0: x, y0: y};
+  if (p.kind === 'straight' || p.kind === 'wstraight') {
+    const len = p.kind === 'straight' ? LEN : SW_LEN;
+    const [x2, y2] = lineTo(x, y, h, len);
+    g.segs.push({type:'line', x0:x, y0:y, x1:x2, y1:y2});
+    if (p.kind === 'wstraight') {       // ghost of the unused branch
+      const a = arcSeg(x, y, h, p.dir);
+      g.stubs.push(a.seg);
+    }
+    g.x = x2; g.y = y2; g.h = h;
+  } else if (p.kind === 'curve') {
+    const a = arcSeg(x, y, h, p.dir);
+    g.segs.push(a.seg);
+    g.x = a.x; g.y = a.y; g.h = a.h;
+  } else if (p.kind === 'wbranch') {
+    const a = arcSeg(x, y, h, p.dir);
+    const [x2, y2] = lineTo(a.x, a.y, a.h, SW_DIAG);
+    g.segs.push(a.seg, {type:'line', x0:a.x, y0:a.y, x1:x2, y1:y2});
+    const [sx2, sy2] = lineTo(x, y, h, SW_LEN);  // ghost of straight route
+    g.stubs.push({type:'line', x0:x, y0:y, x1:sx2, y1:sy2});
+    g.x = x2; g.y = y2; g.h = a.h;
+  }
+  g.mx = (g.x0 + g.x) / 2; g.my = (g.y0 + g.y) / 2;
+  return g;
+}
+
+function computePath() {
+  let x = 0, y = 0, h = 0, out = [];
+  for (const p of pieces) {
+    const g = pieceGeom(p, x, y, h);
+    g.kind = p.kind;
+    out.push(g);
+    x = g.x; y = g.y; h = g.h;
+  }
+  const gap = Math.hypot(x, y);
+  // A small closure error is absorbed by distributing it over the whole
+  // loop — exactly like the real LEGO track flexes. The drawing closes,
+  // the badge still reports the tension.
+  if (gap > 0.1 && gap < 400 && out.length > 2) {
+    const segLen = s => s.type === 'line'
+      ? Math.hypot(s.x1 - s.x0, s.y1 - s.y0) : R * rad(ANG);
+    let total = 0;
+    for (const g of out) for (const s of g.segs) total += segLen(s);
+    let cum = 0;
+    for (const g of out) {
+      const f0 = cum / total;
+      for (const s of g.segs) {
+        const L = segLen(s);
+        s.x0 -= x * (cum / total); s.y0 -= y * (cum / total);
+        if (s.type === 'arc') {
+          s.cx -= x * ((cum + L / 2) / total);
+          s.cy -= y * ((cum + L / 2) / total);
+        }
+        cum += L;
+        s.x1 -= x * (cum / total); s.y1 -= y * (cum / total);
+      }
+      const f1 = cum / total;
+      g.x0 -= x * f0; g.y0 -= y * f0;
+      g.x -= x * f1; g.y -= y * f1;
+      g.mx = (g.x0 + g.x) / 2; g.my = (g.y0 + g.y) / 2;
+      for (const s of g.stubs) {
+        s.x0 -= x * f0; s.y0 -= y * f0;
+        s.x1 -= x * f1; s.y1 -= y * f1;
+        if (s.cx !== undefined) { s.cx -= x * f0; s.cy -= y * f0; }
+      }
+    }
+  }
+  return {path: out, gap};
+}
+
+// --- rendering ----------------------------------------------------------
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let view = {s: 1, ox: 0, oy: 0};
+
+function fitView(path) {
+  let xs = [0], ys = [0];
+  for (const g of path) { xs.push(g.x0, g.x); ys.push(g.y0, g.y); }
+  const minX = Math.min(...xs) - 300, maxX = Math.max(...xs) + 300;
+  const minY = Math.min(...ys) - 300, maxY = Math.max(...ys) + 300;
+  const s = Math.min(cv.width / (maxX - minX), cv.height / (maxY - minY));
+  view.s = s;
+  view.ox = cv.width / 2 - s * (minX + maxX) / 2;
+  view.oy = cv.height / 2 + s * (minY + maxY) / 2;
+}
+const SX = x => view.ox + x * view.s;
+const SY = y => view.oy - y * view.s;   // flip: math y-up, canvas y-down
+
+function strokeSeg(seg, dpr) {
+  ctx.beginPath();
+  if (seg.type === 'line') {
+    ctx.moveTo(SX(seg.x0), SY(seg.y0));
+    ctx.lineTo(SX(seg.x1), SY(seg.y1));
+  } else {
+    const a0 = Math.atan2(seg.y0 - seg.cy, seg.x0 - seg.cx);
+    const a1 = Math.atan2(seg.y1 - seg.cy, seg.x1 - seg.cx);
+    ctx.arc(SX(seg.cx), SY(seg.cy), R * view.s, -a0, -a1, seg.dir > 0);
+  }
+  ctx.stroke();
+}
+
+function render() {
+  const {path, gap} = computePath();
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  fitView(path);
+
+  path.forEach((g, i) => {
+    // ghost stubs first (routes not taken)
+    ctx.strokeStyle = '#c3c9cf';
+    ctx.lineWidth = 2 * dpr;
+    for (const s of g.stubs) strokeSeg(s, dpr);
+    // the driven route
+    const isSwitch = g.kind === 'wstraight' || g.kind === 'wbranch';
+    ctx.strokeStyle = i === sel ? '#f77f00'
+                    : isSwitch ? '#2a9d34'
+                    : g.kind === 'curve' ? '#1d3557' : '#457b9d';
+    ctx.lineWidth = (isSwitch ? 5 : 4) * dpr;
+    for (const s of g.segs) strokeSeg(s, dpr);
+    // joint dot
+    ctx.fillStyle = '#999';
+    ctx.beginPath();
+    ctx.arc(SX(g.x0), SY(g.y0), 2.5 * dpr, 0, 7);
+    ctx.fill();
+    // station label, placed beside the track
+    const st = pieces[i].station;
+    if (st) {
+      const hMid = Math.atan2(g.y - g.y0, g.x - g.x0);
+      const lx = SX(g.mx + 220 * Math.cos(hMid + Math.PI / 2));
+      const ly = SY(g.my + 220 * Math.sin(hMid + Math.PI / 2));
+      ctx.font = `${12 * dpr}px -apple-system, sans-serif`;
+      const tw = ctx.measureText('🚉 ' + st).width;
+      ctx.fillStyle = '#9d4a2a';
+      ctx.beginPath();
+      ctx.roundRect(lx - tw / 2 - 6 * dpr, ly - 10 * dpr,
+                    tw + 12 * dpr, 20 * dpr, 6 * dpr);
+      ctx.fill();
+      ctx.fillStyle = 'white';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🚉 ' + st, lx, ly);
+      ctx.strokeStyle = '#9d4a2a'; ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(lx, ly + 10 * dpr);
+      ctx.lineTo(SX(g.mx), SY(g.my));
+      ctx.stroke();
+    }
+  });
+
+  // the live trains 🚂🚂 — one dot per driving hub
+  for (const hub in trains) {
+    const tr = trains[hub];
+    if (tr.dist === null) continue;
+    const p = posAt(tr.dist);
+    if (!p) continue;
+    ctx.fillStyle = tr.color;
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 3 * dpr;
+    ctx.beginPath();
+    ctx.arc(SX(p.x), SY(p.y), 9 * dpr, 0, 7);
+    ctx.fill(); ctx.stroke();
+    ctx.font = `${11 * dpr}px -apple-system`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = tr.color;
+    ctx.fillText('🚂 ' + hub, SX(p.x), SY(p.y) - 16 * dpr);
+  }
+
+  // start marker + direction arrow
+  if (path.length) {
+    ctx.fillStyle = '#d62828';
+    ctx.beginPath(); ctx.arc(SX(0), SY(0), 6 * dpr, 0, 7); ctx.fill();
+    const h0 = 0;
+    ctx.strokeStyle = '#d62828'; ctx.lineWidth = 2 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(SX(0), SY(0));
+    ctx.lineTo(SX(60 * Math.cos(rad(h0))), SY(60 * Math.sin(rad(h0))));
+    ctx.stroke();
+  }
+
+  // insertion marker while dragging from the palette
+  if (drag && dropAt >= 0 && path.length) {
+    if (drag.kind === 'station') {
+      const j = path[Math.min(dropAt, path.length - 1)];
+      ctx.strokeStyle = '#9d4a2a'; ctx.lineWidth = 3 * dpr;
+      ctx.beginPath();
+      ctx.arc(SX(j.mx), SY(j.my), 12 * dpr, 0, 7);
+      ctx.stroke();
+    } else {
+      const j = path[Math.min(dropAt, path.length - 1)];
+      const px = dropAt < path.length ? j.x0 : j.x;
+      const py = dropAt < path.length ? j.y0 : j.y;
+      ctx.fillStyle = '#2a9d34';
+      ctx.beginPath(); ctx.arc(SX(px), SY(py), 8 * dpr, 0, 7); ctx.fill();
+    }
+  }
+
+  // header stats
+  const nS = pieces.filter(p => p.kind === 'straight').length;
+  const nL = pieces.filter(p => p.kind === 'curve' && p.dir === 1).length;
+  const nR = pieces.filter(p => p.kind === 'curve' && p.dir === -1).length;
+  const nW = pieces.filter(p => p.kind === 'wstraight' || p.kind === 'wbranch').length;
+  const nSt = pieces.filter(p => p.station).length;
+  document.getElementById('stats').textContent =
+    `${nS} straights · ${nL} left + ${nR} right curves · ${nW} Switches · ${nSt} stations`;
+  const g = document.getElementById('gap');
+  if (gap < 5) { g.textContent = '✔ loop closed'; g.className = 'closed'; }
+  else if (gap < 400) {
+    g.textContent = `✔ closed (${(gap / 10).toFixed(0)} cm tension)`;
+    g.className = 'closed';
+  }
+  else { g.textContent = `gap: ${(gap / 10).toFixed(0)} cm`; g.className = 'open'; }
+
+  const has = sel >= 0;
+  for (const id of ['bs','bl','br','bw','bb','bn','bst','bd'])
+    document.getElementById(id).disabled = !has;
+
+  // keep the Start dropdown in sync with the pinned stations
+  const selStart = document.getElementById('selStart');
+  const names = pieces.filter(p => p.station).map(p => p.station);
+  const want = JSON.stringify(names);
+  if (selStart.dataset.names !== want) {
+    selStart.dataset.names = want;
+    const cur = selStart.value;
+    selStart.innerHTML = '<option value="">● red dot</option>' +
+      names.map(n => `<option>${n}</option>`).join('');
+    selStart.value = names.includes(cur) ? cur : '';
+  }
+}
+
+// --- interaction ----------------------------------------------------------
+function worldPos(ev) {
+  const r = cv.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const px = (ev.clientX - r.left) * dpr, py = (ev.clientY - r.top) * dpr;
+  return {x: (px - view.ox) / view.s, y: (view.oy - py) / view.s};
+}
+
+function nearestPiece(w) {
+  const {path} = computePath();
+  let best = -1, bd = 1e9;
+  path.forEach((g, i) => {
+    const d = Math.hypot(w.x - g.mx, w.y - g.my);
+    if (d < bd) { bd = d; best = i; }
+  });
+  return bd < 250 ? best : -1;
+}
+
+function nearestJoint(w) {
+  const {path} = computePath();
+  if (!path.length) return 0;
+  let best = 0, bd = 1e9;
+  path.forEach((g, i) => {
+    const d = Math.hypot(w.x - g.x0, w.y - g.y0);
+    if (d < bd) { bd = d; best = i; }
+  });
+  const last = path[path.length - 1];
+  if (Math.hypot(w.x - last.x, w.y - last.y) < bd) best = path.length;
+  return best;
+}
+
+cv.addEventListener('mousedown', ev => {
+  sel = nearestPiece(worldPos(ev));
+  render();
+});
+
+document.querySelectorAll('.pal').forEach(el => {
+  el.addEventListener('mousedown', ev => {
+    drag = {kind: el.dataset.kind, dir: +(el.dataset.dir || 0),
+            name: el.dataset.name};
+    ev.preventDefault();
+  });
+});
+window.addEventListener('mousemove', ev => {
+  if (!drag) return;
+  const r = cv.getBoundingClientRect();
+  if (ev.clientX >= r.left && ev.clientX <= r.right &&
+      ev.clientY >= r.top && ev.clientY <= r.bottom) {
+    dropAt = drag.kind === 'station'
+           ? nearestPiece(worldPos(ev))      // stations pin to a piece
+           : nearestJoint(worldPos(ev));     // pieces insert at a joint
+  } else dropAt = -1;
+  render();
+});
+window.addEventListener('mouseup', () => {
+  if (drag && dropAt >= 0) {
+    if (drag.kind === 'station') {
+      let name = drag.name;
+      if (!name) name = prompt('Station name?', 'Station') || '';
+      if (name) pieces[dropAt].station = name;
+      sel = dropAt;
+    } else {
+      pieces.splice(dropAt, 0, {kind: drag.kind, dir: drag.dir});
+      sel = dropAt;
+    }
+  }
+  drag = null; dropAt = -1;
+  render();
+});
+
+function setKind(kind, dir) {
+  if (sel < 0) return;
+  // keep a station pinned to the piece when its type changes
+  pieces[sel] = {kind, dir, station: pieces[sel].station};
+  render();
+}
+function toggleSwitch() {
+  if (sel < 0) return;
+  const p = pieces[sel];
+  // first press: make it a straight-route Switch; again: flip branch side
+  if (p.kind === 'wstraight') p.dir = -p.dir;
+  else pieces[sel] = {kind: 'wstraight', dir: 1, station: p.station};
+  render();
+}
+function toggleStation() {
+  if (sel < 0) return;
+  const p = pieces[sel];
+  if (p.station) delete p.station;
+  else {
+    const name = prompt('Station name?', 'Station');
+    if (name) p.station = name;
+  }
+  render();
+}
+function removeSel() {
+  if (sel < 0) return;
+  pieces.splice(sel, 1);
+  sel = -1;
+  render();
+}
+window.addEventListener('keydown', ev => {
+  if (ev.key === 's') setKind('straight', 0);
+  if (ev.key === 'l') setKind('curve', 1);
+  if (ev.key === 'r') setKind('curve', -1);
+  if (ev.key === 'w') toggleSwitch();
+  if (ev.key === 'b') setKind('wbranch', 1);
+  if (ev.key === 'n') setKind('wbranch', -1);
+  if (ev.key === 't') toggleStation();
+  if (ev.key === 'Backspace' || ev.key === 'Delete') removeSel();
+});
+
+// --- load / save ------------------------------------------------------------
+function expand(data) {
+  pieces = [];
+  for (const p of data.pieces)
+    for (let i = 0; i < (p.n || 1); i++) {
+      const q = {kind: p.kind, dir: p.dir || 0};
+      if (p.station && i === 0) q.station = p.station;
+      pieces.push(q);
+    }
+  speedFull = data.speed_full ?? speedFull;
+}
+function loadFile() { document.getElementById('file').click(); }
+document.getElementById('file').addEventListener('change', ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  f.text().then(txt => { expand(JSON.parse(txt)); sel = -1; render(); });
+});
+async function exportJson() {
+  const runs = [];
+  for (const p of pieces) {
+    const last = runs[runs.length - 1];
+    // pieces with a station stay their own entry so the pin survives
+    if (last && last.kind === p.kind && last.dir === p.dir &&
+        !p.station && !last.station) last.n++;
+    else {
+      const run = {kind: p.kind, n: 1, dir: p.dir};
+      if (p.station) run.station = p.station;
+      runs.push(run);
+    }
+  }
+  const data = {pieces: runs};
+  if (speedFull) data.speed_full = speedFull;
+  const body = JSON.stringify(data, null, 1);
+  // served by live_server? save straight to the project folder
+  if (location.protocol === 'http:') {
+    try {
+      const r = await fetch('/track.json', {method: 'POST', body});
+      if (r.ok) return;
+    } catch (e) {}
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([body], {type: 'application/json'}));
+  a.download = 'track.json';
+  a.click();
+}
+
+// --- LIVE DRIVE VIEW (when opened via live_server.py) -----------------
+// per-hub live state: trains[hub] = {dist, color, plan, sec}
+const trains = {};
+const TRAIN_COLORS = ['#d62828', '#2a9d34', '#7b2cbf', '#e07c00'];
+let colorIdx = 0;
+
+function trainFor(hub) {
+  if (!trains[hub]) {
+    trains[hub] = {dist: null, plan: null, sec: null,
+                   color: TRAIN_COLORS[colorIdx++ % TRAIN_COLORS.length]};
+  }
+  return trains[hub];
+}
+
+function posAt(dist) {
+  // walk the drawn path and find the point `dist` mm from the start
+  const {path} = computePath();
+  let remaining = dist;
+  for (const g of path) {
+    for (const s of g.segs) {
+      let len;
+      if (s.type === 'line') len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
+      else len = R * rad(ANG);          // one 22.5° piece per arc seg
+      if (remaining <= len) {
+        const f = len > 0 ? remaining / len : 0;
+        if (s.type === 'line')
+          return {x: s.x0 + f * (s.x1 - s.x0), y: s.y0 + f * (s.y1 - s.y0)};
+        const a0 = Math.atan2(s.y0 - s.cy, s.x0 - s.cx);
+        let a1 = Math.atan2(s.y1 - s.cy, s.x1 - s.cx), d = a1 - a0;
+        if (s.dir > 0 && d < 0) d += 2 * Math.PI;
+        if (s.dir < 0 && d > 0) d -= 2 * Math.PI;
+        const a = a0 + d * f;
+        return {x: s.cx + R * Math.cos(a), y: s.cy + R * Math.sin(a)};
+      }
+      remaining -= len;
+    }
+  }
+  return null;
+}
+
+function liveTick() {
+  let moving = false;
+  for (const hub in trains) {
+    const tr = trains[hub];
+    if (!tr.plan || !tr.sec) continue;
+    let start = 0;
+    for (let k = 0; k < tr.sec.i; k++) start += tr.plan.sections[k].mm;
+    const sec = tr.plan.sections[tr.sec.i];
+    const frac = Math.min((performance.now() - tr.sec.t0) / sec.ms, 1);
+    const lapMm = tr.plan.sections.reduce((a, s) => a + s.mm, 0);
+    tr.dist = ((tr.plan.offset_mm || 0) + start + frac * sec.mm) % lapMm;
+    moving = true;
+  }
+  if (moving) render();
+  requestAnimationFrame(liveTick);
+}
+
+(async function initLive() {
+  if (location.protocol !== 'http:') return;   // only when served
+  try {
+    const r = await fetch('track.json');
+    if (r.ok) { expand(await r.json()); sel = -1; }
+  } catch (e) {}
+  render();
+
+  const live = document.getElementById('live');
+  const ctrl = document.getElementById('ctrl');
+  const play = document.getElementById('btnPlay');
+  const stop = document.getElementById('btnStop');
+  ctrl.style.display = 'flex';
+  live.textContent = '📡 ready';
+
+  const running = new Set();
+  function updateButtons() {
+    stop.disabled = running.size === 0;
+  }
+
+  // --- staging: picking Train + Start parks that train's colored dot
+  // at its station, so you know where to place the real train
+  const staged = {};
+  const selHub = document.getElementById('selHub');
+  const selStart = document.getElementById('selStart');
+  function pieceLen(p) {
+    if (p.kind === 'straight') return LEN;
+    if (p.kind === 'curve') return R * rad(ANG);
+    if (p.kind === 'wstraight') return SW_LEN;
+    return R * rad(ANG) + SW_DIAG;
+  }
+  function stationOffset(name) {
+    if (!name) return 0;   // red dot
+    let c = 0;
+    for (const p of pieces) {
+      if (p.station === name) return c;
+      c += pieceLen(p);
+    }
+    return 0;
+  }
+  function updateStaging() {
+    const hub = selHub.value;
+    staged[hub] = selStart.value;
+    const tr = trainFor(hub);
+    if (!tr.sec) { tr.dist = stationOffset(selStart.value); render(); }
+  }
+  selHub.addEventListener('change', updateStaging);
+  selStart.addEventListener('change', updateStaging);
+  function showStatus() {
+    if (!running.size) return;
+    const parts = [];
+    for (const hub of running) {
+      const tr = trains[hub];
+      if (tr && tr.plan && tr.sec)
+        parts.push(`${hub}: R${tr.sec.lap}/${tr.plan.laps}`);
+      else parts.push(hub + ': ...');
+    }
+    live.textContent = '🚂 ' + parts.join('  ·  ');
+  }
+
+  async function loadPlan(hub) {
+    try {
+      const r = await fetch(`drive_plan.json?hub=${hub}`);
+      if (r.ok) trainFor(hub).plan = await r.json();
+    } catch (e) {}
+  }
+
+  play.onclick = async () => {
+    const hub = document.getElementById('selHub').value.trim() || 'police';
+    const duty = document.getElementById('selDuty').value;
+    const laps = document.getElementById('selLaps').value;
+    const start = document.getElementById('selStart').value;
+    try {
+      const r = await fetch(
+        `/start?hub=${encodeURIComponent(hub)}&duty=${duty}&laps=${laps}` +
+        `&start=${encodeURIComponent(start)}`,
+        {method: 'POST'});
+      if (r.ok) { running.add(hub); trainFor(hub); updateButtons(); }
+      else live.textContent = `⚠️ ${hub} is already driving`;
+    } catch (e) {
+      live.textContent = '⚠️ server not running — start ./drive.sh in the terminal';
+    }
+  };
+  stop.onclick = () => fetch('/stop', {method: 'POST'});
+
+  document.getElementById('btnBoth').onclick = async () => {
+    updateStaging();   // include the currently selected combo too
+    const duty = +document.getElementById('selDuty').value;
+    const laps = +document.getElementById('selLaps').value;
+    const hubs = Object.keys(staged);
+    if (hubs.length < 2) {
+      live.textContent =
+        '⚠️ stage both first: pick Train + Start for each train';
+      return;
+    }
+    const specs = hubs.slice(0, 2).map(h =>
+      ({hub: h, duty, laps, start: staged[h] || ''}));
+    try {
+      const r = await fetch('/start_both',
+                            {method: 'POST', body: JSON.stringify(specs)});
+      if (r.ok) {
+        specs.forEach(s => running.add(s.hub));
+        updateButtons();
+        live.textContent = '🚦 safe double launch: train 1, then train 2...';
+      } else {
+        const e = await r.json();
+        live.textContent = '⚠️ ' + (e.error || 'cannot start');
+      }
+    } catch (e) {
+      live.textContent = '⚠️ server not running — run ./drive.sh';
+    }
+  };
+
+  const es = new EventSource('events');
+  es.onerror = () => {
+    live.textContent = '⚠️ server not running — start ./drive.sh in the terminal';
+  };
+  es.onopen = () => { if (!running.size) live.textContent = '📡 ready'; };
+  es.onmessage = async ev => {
+    const m = JSON.parse(ev.data);
+    const hub = m.hub || 'police';
+    if (m.type === 'plan') {
+      await loadPlan(hub);
+    } else if (m.type === 'sec') {
+      running.add(hub);
+      const tr = trainFor(hub);
+      if (!tr.plan) await loadPlan(hub);
+      tr.sec = {i: m.i, lap: m.lap, t0: performance.now()};
+      updateButtons();
+      showStatus();
+    } else if (m.type === 'done') {
+      const tr = trainFor(hub);
+      tr.sec = null;
+      live.textContent = `🏁 ${hub} finished`;
+      render();
+    } else if (m.type === 'idle') {
+      running.delete(hub);
+      if (trains[hub]) trains[hub].sec = null;
+      updateButtons();
+      if (!running.size && !live.textContent.startsWith('🏁'))
+        live.textContent = '📡 ready';
+    } else if (m.type === 'status') {
+      live.textContent = '📡 ' + m.text;
+    } else if (m.type === 'line') {
+      if (!running.size) live.textContent = '📡 ' + m.text;
+    }
+  };
+  requestAnimationFrame(liveTick);
+})();
+
+defaultOval();
+window.addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>
